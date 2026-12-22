@@ -4,7 +4,23 @@
 
 Guardrail shows how a change to an HTTP response affects a security check. It sends six requests to two configurations of a synthetic API, compares eight controls and saves the evidence behind every result.
 
-![Live Guardrail dashboard comparing two passing baseline controls with eight passing hardened controls](docs/dashboard.png)
+![Guardrail run 5 showing all six Burp responses matched](docs/burp-validation.png)
+
+## Verified Burp capture
+
+On 22 December 2026, Burp Suite Community Edition 2026.3.3 recorded six GET requests to the local demo API. I exported the six history items as Base64-encoded Burp XML, imported the file through the analyst dashboard and reopened **run #5** to verify persistence.
+
+| Route | Baseline | Hardened | Comparison |
+| --- | --- | --- | --- |
+| Account | 200 | 200 | Both matched |
+| Private | 401 | 401 | Both matched |
+| Missing | 404 | 404 | Both matched |
+
+Guardrail compared each response with its own saved profile. All six status codes and 30 policy header checks matched, including expected absences. The comparison covers Cache-Control, Content-Security-Policy, Permissions-Policy, Referrer-Policy and X-Content-Type-Options. The 401 and 404 responses are expected for these fixtures.
+
+A separate check decoded the XML and verified all six JSON bodies against the saved assessment and all six SHA-256 digests against the imported records. The automated regression test still uses synthetic XML. The original capture stays local.
+
+[Download the three-page assessment](docs/assessment.pdf) · [View the live capture results](docs/burp-validation.png)
 
 ## Run the lab
 
@@ -59,7 +75,7 @@ The server makes its own requests. To capture the same traffic separately, open 
 
 Save selected HTTP history items as Burp items XML with responses. Select **Import Burp XML** on a saved run. Each run accepts one file up to 5 MB. The importer compares status and five policy headers for the last matching GET per route. It stores a summary and a SHA-256 digest of decoded response text, excluding raw traffic. Download the PDF again to see differences alongside the original score.
 
-The automated test uses synthetic Burp-format XML. Independent verification with a real Burp capture is pending.
+The evidence register on page 3 lists the imported routes, comparison results and response digests.
 
 ## Code guide
 
