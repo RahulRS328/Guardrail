@@ -1,0 +1,15 @@
+{
+  "name": "guardrail-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "astro": "latest",
+    "pdfkit": "^0.21.0",
+    "saxes": "^6.0.0"
+  }
+}

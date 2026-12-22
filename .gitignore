@@ -1,0 +1,7 @@
+node_modules/
+.astro/
+dist/
+Review.html
+*.log
+.env*
+.local/

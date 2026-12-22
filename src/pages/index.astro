@@ -1,0 +1,202 @@
+---
+import '../style.css'
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Guardrail • Security assessment</title>
+</head>
+<body>
+<header><div class="wrap line">
+<strong><svg width="30" height="34" viewBox="0 0 30 34" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 2 28 7v9Q28 25 15 32 2 25 2 16V7Z"/><path d="m8 16 5 5 9-10"/></svg>Guardrail</strong>
+<div class="actions"><select id="history" aria-label="Assessment history" hidden></select><span id="mode">Preview</span><button id="login">Sign in</button></div>
+</div></header>
+<main class="wrap">
+<div class="line intro">
+<div><h1>Security assessment</h1><div id="time" role="status">Checking local API…</div></div>
+<div class="actions"><a id="pdf" hidden>↓  PDF report</a><button id="save" disabled>↓ &nbsp; Export JSON</button><button id="run" hidden>▷ &nbsp; Run checks</button></div>
+</div>
+<section id="summary" hidden>
+<div class="score">
+<div id="ring"><b id="percent"></b></div>
+<div><small>Hardened API</small><h2 id="headline"></h2><span id="change"></span></div>
+</div>
+<div id="bars"></div>
+<div class="evidence">
+<div><b>Burp Suite evidence</b><div id="status">Sign in to view saved runs and export PDF reports.</div></div>
+<button id="attach" hidden>Import Burp XML</button><input type="file" id="xml" accept=".xml" hidden/>
+</div>
+</section><div id="captures"></div>
+<div id="notice" role="alert"></div>
+
+<dialog id="dialog">
+<form id="auth">
+<h2>Sign in to Guardrail</h2>
+<p>Local passwords are in .local/accounts.json in the project folder.</p>
+<label>Account<select name="name"><option value="analyst">analyst</option><option value="reviewer">reviewer</option></select></label>
+<label>Password<input name="password" type="password" required autocomplete="current-password"/></label>
+<p id="error" role="alert"></p>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary">Sign in</button></div>
+</form></dialog>
+<div class="line toolbar">
+<h2>Control results <span id="count"></span></h2>
+<div class="actions"><input type="search" id="search" aria-label="Search controls" placeholder="Search controls or OWASP"><select aria-label="Filter results" id="filter"><option value="all">All controls</option><option value="fixed">Improved</option><option value="stable">Passed both</option><option value="open">Needs attention</option></select></div>
+</div>
+<div id="table">
+<div class="grid label"><span>Security control</span><span>OWASP 2025</span><span>Priority</span><span>Baseline</span><span>Hardened</span></div>
+<div id="rows"></div>
+</div>
+<footer>Local lab · Synthetic responses · Priorities are illustrative. <a href="https://owasp.org/Top10/2025/">OWASP Top 10 (2025) ↗</a></footer>
+</main>
+
+<script is:inline>
+const byId = id => document.getElementById(id)
+let role
+let report
+function element(tag, text, className = '') {
+  const node = document.createElement(tag)
+  node.textContent = text
+  node.className = className
+  return node
+}
+function renderRows() {
+  const rows = byId('rows')
+  rows.replaceChildren()
+  for (const item of report.findings) {
+    const query = byId('search').value.trim().toLowerCase()
+    if (![item.title,item.owasp,item.priority,item.path].some(value => value.toLowerCase().includes(query))) continue
+    const state = !item.after.pass ? 'open' : item.before.pass ? 'stable' : 'fixed'
+    if (!['all', state].includes(byId('filter').value)) continue
+    const details = element('details','')
+    const summary = element('summary','','grid')
+    summary.append(element('b', item.title), element('span',item.owasp), element('span', item.priority, 'priority '+item.priority))
+    for (const result of [item.before,item.after]) {
+      summary.append(element('span', result.pass ? '✓  Pass' : '×  Fail', result.pass ? 'pass' : 'fail'))
+    }
+    const panel = element('div','','panel')
+    panel.append(element('b','GET ' + item.path + ' · ' + item.owasp + ' · ' + item.priority + ' priority'), element('p',item.reason),
+      element('code','Before    ' + item.before.observed),
+      element('code','After     ' + item.after.observed), element('p',item.fix))
+    details.append(summary,panel)
+    rows.append(details)
+  }
+  byId('count').textContent = rows.childElementCount
+  if (!rows.childElementCount) rows.append(element('p','No controls match this filter.','panel'))
+}
+async function api(path,body) {
+  const response = await fetch(path,body===undefined?{}:{method:'POST',body})
+  const value = await response.json()
+  if (!response.ok) {
+    if (response.status===401 && role) location.reload()
+    throw Error(value)
+  }
+  return value
+}
+async function run(action='load') {
+  byId('notice').textContent=''
+  byId('history').disabled=true
+  byId('attach').disabled=true
+  byId('filter').value='all'
+  byId('run').disabled = true
+  byId('save').disabled = true
+  try {
+    if (!role) {
+      const session=await api('/session')
+      role=session.role
+      report=session.example
+    }
+    if (role) {
+      byId('login').textContent='Sign out'
+      byId('mode').textContent=role
+      const history=byId('history')
+      if (action==='new') report=await api('/runs','')
+      if (action==='import') {
+        const file=byId('xml').files[0]
+        if (file.size>5242880) throw Error('Choose XML up to 5 MB.')
+        report=await api('/runs/'+report.id+'/burp',file)
+      }
+      const list=await api('/runs')
+      const selected=action==='select'?Number(history.value):report?.id || list[0].id
+      history.replaceChildren()
+      for (const row of list) {
+        history.add(new Option('Run #'+row.id+'  ·  '+new Date(row.time).toLocaleDateString(),row.id))
+      }
+      history.value=selected
+      report=await api('/runs/'+selected)
+      history.hidden=false
+      byId('run').hidden=role!=='analyst'
+      byId('pdf').hidden=false
+      byId('pdf').href='/runs/'+report.id+'/pdf'
+      byId('attach').hidden=role!=='analyst' || !!report.burp
+      byId('status').textContent=report.burp?report.burp.responses.length+' responses · '+new Date(report.burp.time).toLocaleString():'No XML attached to run #'+report.id
+      byId('captures').replaceChildren()
+      for (const entry of report.burp?.responses || []) {
+        const result=entry.differences.length?'Differs in '+entry.differences.join(', '):'Status and headers match'
+        byId('captures').append(element('code',entry.route+' · HTTP '+entry.status+' · '+result))
+      }
+    }
+    const total = report.findings.length
+    const passed = key => report.findings.filter(f => f[key].pass).length
+    const before = passed('before')
+    const after = passed('after')
+    const percent = Math.round(after / total * 100) + '%'
+    byId('percent').textContent = percent
+    byId('ring').style.setProperty('--progress', percent)
+    byId('headline').textContent = after + ' of ' + total + ' passed'
+    byId('change').textContent = report.findings.filter(f => !f.before.pass && f.after.pass).length + ' controls improved from baseline'
+    byId('bars').replaceChildren()
+    for (const [label, value] of [['Baseline',before],['Hardened',after]]) {
+      const line = element('div','','line')
+      line.append(element('span',label),element('b',value + ' / ' + total))
+      const bar = element('div','','bar')
+      for (let i=0; i<total; i++) bar.append(element('i','',i<value?'filled':''))
+      byId('bars').append(line,bar)
+    }
+    byId('time').textContent = report.origin + '   ·   ' + new Date(report.time).toLocaleString('en-GB',{dateStyle:'medium', timeStyle:'short'})
+    byId('summary').hidden = false
+    renderRows()
+    byId('save').disabled = false
+  } catch (err) {
+    byId('notice').textContent=err.message
+    if (!report) byId('time').textContent='Assessment unavailable'
+    else byId('history').value=report.id
+    if (report) renderRows()
+  } finally {
+    byId('run').disabled=false
+    byId('save').disabled=!report
+    byId('history').disabled=false
+    byId('attach').disabled=false
+    byId('xml').value=''
+  }
+}
+byId('search').oninput=()=>{ if(report) renderRows() }
+byId('filter').onchange = () => { if (report) renderRows() }
+byId('run').onclick=()=>run('new')
+byId('history').onchange=()=>run('select')
+byId('attach').onclick=()=>byId('xml').click()
+byId('xml').onchange=()=>{ if(byId('xml').files.length) run('import') }
+byId('login').onclick=async()=>{
+  if (!role) return byId('dialog').showModal()
+  await api('/logout','')
+  location.reload()
+}
+byId('cancel').onclick=()=>byId('dialog').close()
+byId('auth').onsubmit=async event=>{
+  event.preventDefault()
+  try {
+    await api('/login',JSON.stringify(Object.fromEntries(new FormData(event.target))))
+    location.reload()
+  } catch(err) { byId('error').textContent=err.message }
+}
+byId('save').onclick = () => {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
+  link.download = 'guardrail-results.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href),1000)
+}
+run()
+</script>
+</body></html>
